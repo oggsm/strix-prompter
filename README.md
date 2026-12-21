@@ -6,77 +6,66 @@ Claude yalnızca prompt yazar ve denetler; **Strix taramasını başlatmaz.**
 
 ## Nasıl çalışır?
 
-Baş Claude (`STRIXPROMPTRULE.md`) iki alt ajanı yönetir:
+Baş Claude (`STRIXPROMPTRULE.md`) müşteri ham belgelerini kendisi okumaz; yalnızca iki alt
+ajanı koordine eder:
 
-1. **strix-prompter**: müşteri klasörünü okur, prompt'u yazar, tarama modu ve skill önerir.
-2. **strix-reviewer**: prompt'u denetler ve `APPROVE` ya da `REJECT` kararı verir.
+1. **strix-prompter**: yalnızca müşteri klasör yolunu ve çalıştırma türünü (`new` ya da
+   `retest`) alır; `kapsam.md` içindeki `Vertical:` alanını kendi bağlamında okur, prompt'u
+   yazar ve `--scan-mode` / `--skills` önerisini döner.
+2. **strix-reviewer**: temiz bağlamda prompt'u denetler, tam raporu
+   `musteriler/<musteri-adi>/denetim-raporlari/denetim_vX.md` dosyasına yazar ve
+   `VERDICT: APPROVE` ya da `VERDICT: REJECT` kararını döner.
 
-`REJECT` gelirse prompt en çok 2 kez düzeltilir. `APPROVE` gelince Claude sana bir özet kart
-ve çalıştıracağın `strix` komutunu gösterir. Taramayı sen başlatırsın.
+Hiçbir sürüm üzerine yazılmaz; her yazım ve retest denemesi sürüm numarasını artırır
+(`prompt_v1.md` + `denetim_v1.md`, revizyonda `prompt_v2.md` + `denetim_v2.md`).
+
+`VERDICT: REJECT` gelirse Baş Claude bulguları özetlemeden reddedilen prompt ve
+`denetim_vX.md` yolunu yeni bir `strix-prompter` çalıştırmasına geçirir. En çok 2 revizyon
+turu yapılır (tek çalıştırmada en fazla 3 sürüm denetlenir). Hâlâ reddediliyorsa süreç durur,
+yalnızca son `denetim_vX.md` blokajları bildirilir ve onaylı prompt ya da komut teslim edilmez.
+
+`VERDICT: APPROVE` gelince Baş Claude yalnızca onaylanan `prompt_vX.md`'yi (gerekirse dönen CLI
+bayraklarıyla birlikte) okuyarak sana Türkçe bir özet kart gösterir. Kartta şu alanlar yer alır:
+
+- Hedef(ler) (in scope)
+- Kapsam dışı / kırmızı çizgiler
+- Hız sınırı / zaman penceresi
+- Gerekli ortam değişkenleri (`$STRIX_*` adları; yoksa `None`)
+- Manuel teyit maddeleri (`[MANUAL CONFIRMATION REQUIRED]`; yoksa `None`)
+- Tarama modu (`--scan-mode`)
+- Skill listesi (`--skills`, doğrulanmış Strix skill adları, en fazla 5)
+- Prompt dosyası (`musteriler/<musteri-adi>/promptlar/prompt_vX.md`)
+- Denetim dosyası (`musteriler/<musteri-adi>/denetim-raporlari/denetim_vX.md`)
+- Çalıştıracağın `strix` komutu
+
+Taramayı her zaman sen başlatırsın; Claude `strix` ikilisini çalıştırmaz.
 
 ## Denetçinin otomatik reddettiği durumlar
 
-- Prompt'ta Türkçe kelime ya da ASCII dışı karakter varsa. Strix'e giden her şey İngilizcedir.
-- Prompt'ta müşteri belgelerinde olmayan bir host, endpoint, kısıt, hesap ya da risk varsa.
-- Kapsam dışı bir hedef ya da yasak prompt'tan düşmüşse veya yumuşatılmışsa.
-- Prompt'ta düz metin parola, API key ya da token varsa.
+- Açıklama, başlık veya talimat metninde Türkçe ifade ya da ASCII dışı karakter varsa.
+  *(İstisna: müşteri belgelerindeki birebir hedef tanımlayıcıları — domain, URL yolu, query
+  parametresi, JSON alanı, header, rol/enum değeri — çevrilmeden aynen korunur; örn.
+  `/sepet/odeme`, `tc_no`, `Yonetici`. Tanımlayıcı ASCII dışı karakter içeriyorsa URL-encoded
+  veya escaped ASCII biçimi kullanılır.)*
+- Prompt'ta müşteri belgelerinde olmayan **olgusal bir hedef bilgisi** (host, endpoint, kısıt,
+  hesap veya hedef özelliği) uydurulmuşsa. *(Kapsam içindeki özelliklere `dikey-*` ve Strix
+  skill'lerinden gelen test metodolojisinin uygulanması buna dahil değildir.)*
+- Kapsam dışı bir hedef, HTTP metodu, hız sınırı, zaman kısıtı ya da yasak prompt'tan düşmüşse
+  veya yumuşatılmışsa.
+- Prompt'ta veya denetim raporunda düz metin parola, API key ya da token varsa.
+- `--skills` listesinde Strix deposunda doğrulanmamış/bilinmeyen bir skill adı varsa veya 5'ten
+  fazla skill önerilmişse.
 
 ## Kullanım
 
 1. `musteriler/_sablon-musteri/` klasörünü `musteriler/<musteri-adi>/` olarak kopyala.
 2. Müşterinin ham belgelerini (RoE, yazışma dökümü, API dokümanı) `ham-dokumanlar/` içine koy.
-   Belgeler Türkçe olabilir.
-3. `kapsam.md`'yi yalnızca müşteri belgelerindeki bilgiyle doldur. Dikey alanı
-   `fintech-api`, `eticaret` ya da `b2b-saas` olur. Parolayı düz yazma; `$STRIX_<ROL>_PASS`
-   biçiminde ortam değişkeni adı yaz.
-4. Bu klasörde Claude Code'u aç ve çalıştır:
+   Ham belgeler Türkçe olabilir.
+3. `kapsam.md`'yi yalnızca müşteri belgelerindeki bilgiyle İngilizce ve ASCII olarak doldur
+   (birebir hedef tanımlayıcıları aynen kalabilir). `Vertical:` satırı exact olarak
+   `Vertical: fintech-api`, `Vertical: eticaret` ya da `Vertical: b2b-saas` biçiminde
+   yazılmalıdır. Parolayı düz yazma; `$STRIX_<ROL>_PASS` biçiminde ortam değişkeni adı yaz.
+4. Bu klasörde Claude Code'u aç ve çalıştır (birden fazla müşteri paralel verilebilir):
 
 ```bash
 claude "Follow STRIXPROMPTRULE.md and produce a Strix prompt for <musteri-adi>."
-```
-
-Onaydan sonra kart şu biçimde bir komut verir:
-
-```bash
-strix -n -t <hedef> --instruction-file musteriler/<musteri-adi>/promptlar/prompt_v1.md --scan-mode <mod> --skills <skill-listesi>
-```
-
-## Strix hakkında doğrulanmış bilgiler
-
-Kaynak: `usestrix/strix` deposu, `strix/interface/cli_args.py` ve `strix/skills/`.
-
-- `--scan-mode`: `quick` hızlı CI/CD kontrolü, `standard` rutin test, `deep` kapsamlı inceleme
-  içindir. Varsayılan değer `deep` olduğu için mod her zaman açıkça verilir.
-- `--skills`: virgülle ayrılmış skill adları alır; ajan başına en çok 5 skill yüklenir.
-  Bilinmeyen bir ad taramayı durdurur.
-- `-t/--target` birden fazla kez verilebilir; `-n` etkileşimsiz moddur.
-
-## Klasörler
-
-| Yol | İçerik |
-|---|---|
-| `STRIXPROMPTRULE.md` | Baş Claude'un (orkestratör) kuralları |
-| `.claude/agents/` | Yazıcı ve denetçi alt ajanları |
-| `.claude/skills/strix-prompt-standartlari/` | Prompt şablonu ve yazım kuralları |
-| `.claude/skills/dikey-*/` | Sektöre göre tercih edilecek gerçek Strix skill'leri |
-| `musteriler/_sablon-musteri/` | Yeni müşteri için boş şablon |
-
-Gerçek müşteri klasörleri `.gitignore` ile git dışında tutulur; yalnızca şablon izlenir.
-
-## Skill'ler hakkında
-
-`strix-prompt-standartlari` ve `dikey-*` skill'leri bu repoya ait Claude Code skill'leridir;
-Strix'in parçası değildir. Dikey skill'lerdeki her madde, Strix deposundaki adı verilen skill
-dosyasından alınmıştır (örnek: `business_logic` skill'inin Banking/Fintech bölümü).
-
-## Geliştirmek için
-
-- **Yeni sektör:** `.claude/skills/dikey-<sektor>/SKILL.md` ekle. Maddeleri yalnızca
-  `strix/skills/` altındaki gerçek skill dosyalarından al. Ardından `strix-prompter.md`'deki
-  dikey listesine ekle.
-- **Prompt biçimi:** yalnızca `.claude/skills/strix-prompt-standartlari/SKILL.md` dosyasını düzenle.
-- **Denetim:** yeni bir risk görürsen `strix-reviewer.md` kontrol listesine madde ekle.
-- **Strix güncellenirse:** skill adlarını ve CLI bayraklarını Strix deposuyla yeniden karşılaştır.
-- README dışındaki dosyalar İngilizce ve yalnızca ASCII kalmalıdır.
-
-> Yalnızca sahibi olunan ya da yazılı izin alınan hedefler test edilir.
