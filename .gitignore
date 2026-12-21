@@ -1,0 +1,4 @@
+# Real customer folders never enter git (RoE, scope and raw documents stay local).
+musteriler/*
+!musteriler/_sablon-musteri/
+!musteriler/**/.gitkeep
